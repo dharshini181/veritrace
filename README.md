@@ -1,37 +1,10 @@
 # VERITRACE
 
-> New here? Read **RUNBOOK.md** first: every step to run, demo, deploy and grow VERITRACE, written in plain words.
 
 An AI-run managed security firm for small organisations that cannot afford a security team.
 A customer hands over a case (a suspicious email, a sign-in log). An AI case agent investigates it with tools, proposes
 fixes and writes the client report. A deterministic verifier checks every claim and every proposed action against the
 recorded evidence, and a named person approves every medium or high-risk change. In the optional tiered mode a named policy may approve narrow, low-risk, reversible ones. Every conclusion traced. Every action justified. Every outcome verified.
-
-A local-first, free-tier research prototype. All demo data is synthetic. Nothing here executes uploaded files or touches real systems.
-
-## Build status
-
-Follows the revised blueprint (service-delivery workflow). Items are marked Done only when they work and are tested.
-
-| Area | Scope | Status |
-|---|---|---|
-| Evidence integrity | Incidents, intake, hashing, read-only storage, quarantine, duplicates, hash-chained audit, tamper detection | Done |
-| Deterministic analysis | Email, URL, log, IOC, file analyzers; correlation; findings; sample cases | Done |
-| Evidence intelligence | Dependency graph, hypotheses, evidence debt, contradictions, attack story | Done |
-| Independent QA | Reviewer, claim check, 11-check quality gate with revision loop | Done |
-| Safe response | Action templates, policy gate, approval, sandbox executor, verification, proof of response, replay | Done |
-| Service Manager and contract | 15-task state machine, bounded retries, fallback, evidence requests, approval pause | Done |
-| Completion and delivery | Completion engine, HTML/PDF/JSON report, service history | Done |
-| Evaluation | Six-case benchmark with measured results, sample cases, demo script, pitch notes | Done |
-| Risk assessment and indicator intake | Score 0-100, severity, confidence, brand check, submit a URL or domain | Done |
-| Case agent | Tool-using investigator (language model when configured, rule planner otherwise) with a deterministic verifier, rejected-step trace, hashed trace in the audit chain, and a report section | Done |
-| Agent view | Eight named stages (Intake to Supervisor) with status, task output, logs, unavailable sources and supervisor validations, read from stored records | Done |
-| Simulation Lab | Six labelled synthetic scenarios (easy to hard), guided or autopilot runs through the real service | Done |
-| Incident workspace and dashboard | Lifecycle (New to Closed) with enforced rules, assignment, notes, timeline, related incidents, risk trend, action centre, system status | Done |
-| Regulatory filing (India) | Classifies a case against CERT-In (6 hours) and DPDP (72 hours) duties, drafts the filings and the notice to affected people from verified records only, runs the legal clocks, needs a different named approver, records the regulator's reference, exports a hashed evidence pack | Done (drafts only; nothing is sent to a regulator; not legal advice) |
-| Security hardening | Sign-in, two-step sign-in (TOTP), roles, CSRF, shared rate limits, idle and absolute session timeouts, size limits, security headers, HSTS, organisation isolation and creation, SSRF test, scans, backups, HTTPS deploy files | Done (not externally audited) |
-
-The Counterfactual Lab from the first plan was dropped: the revised blueprint removes it.
 
 ## Run it
 
@@ -357,10 +330,5 @@ A third service line. A customer submits a script (`.ps1 .js .vbs .bat .cmd .hta
 - Tests: `backend/tests/test_daysim.py`.
 
 
-## Front door, AI helpers and replay (merged from the full project)
-- **Customer requests (`/inbox`, staff).** An admin creates a link on the Requests page (`/api/admin/intake-links`). A customer opens `/intake/<token>` with no sign-in, describes the problem (honeypot field, 16 KB body cap, 5 posts per hour per address) and gets a receipt. `/status/<token>/<receipt>` shows only a short stage. Nothing is analysed or run until a person accepts the request; "script" requests are accepted as **Suspicious File Triage**. Tokens are stored hashed and scoped to one organisation.
-- **Live sign-in feed.** A second link type (`kind=feed`) accepts batches of sign-in records at `POST /api/public/feed/<token>` (2000 rows, 50 batches). Records are stored as evidence on one standing incident and re-analysed by the same rules; new high-severity findings only add a request to the inbox. A feed never proposes or runs an action.
-- **AI helpers (off unless `VERITRACE_AI=on`).** Service suggestion with an illustrative quote (Services page), customer explanation (Report tab) and reviewer challenges (Investigation, assessment tab). They share the case agent's provider layer, retry rules and `VERITRACE_LLM_DAILY_BUDGET`. Every draft is labelled, checked by `guard.py` (no unknown record IDs, nothing called "confirmed"), written to the audit chain, and replaced by a rule-based text when it fails. They never change a score, label, action or approval.
-- **Replay tab** on a service steps through its recorded events; nothing is run again.
-- **Demo data:** `VERITRACE_AUTH=off python -m app.seed_demo` on an empty data directory creates two customers with services, an inbox request and a customer link.
-- **Economics page** also shows the illustrative price list (`backend/app/service/pricing.py`); it is a price list, not a cost measurement.
+Thanks for reviewing
+
