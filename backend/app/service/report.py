@@ -130,6 +130,7 @@ def build(conn, svc: dict, outcome: dict, version: int) -> dict:
                           for c in (qa["checks"] if qa else [])],
                "issues": [{"id": i["id"], "level": i["level"], "target": i["target"], "text": i["text"]}
                           for i in (qa["issues"] if qa else [])]},
+        "data_exposure": _exposure(conn, ctx.incident["id"]),
         "limitations": [l["text"] for l in outcome["limitations"]],
         "unresolved_risks": outcome["unresolved_risks"],
         "audit_history": [{"seq": e["seq"], "time": e["ts"], "actor": e["actor"], "event": e["event_type"],
@@ -212,6 +213,11 @@ def sections(d: dict) -> list[tuple[str, list[tuple]]]:
                             T(["#", "Check", "Result", "Detail"], [[str(c["id"]), c["name"], c["result"], c["detail"]] for c in d["qa"]["checks"]])]
          + ([T(["ID", "Level", "Target", "Issue"], [[i["id"], i["level"], i["target"], i["text"]] for i in d["qa"]["issues"]])]
             if d["qa"]["issues"] else [])),
+        ("Stolen or exposed data", [P(d["data_exposure"]["note"]),
+                                    T(["ID", "Type", "Item (masked)", "People affected", "Fingerprint", "Method"],
+                                      [[x["id"], x["type"], x["label"], str(x["people_affected"]), x["fingerprint"], x["method"]]
+                                       for x in d["data_exposure"]["items"]])]
+         if d.get("data_exposure", {}).get("items") else [P("No stolen or exposed data was recorded for this case.")]),
         ("Limitations", [L(d["limitations"])] if d["limitations"] else [P("None were recorded.")]),
         ("Unresolved risks", [L(d["unresolved_risks"])] if d["unresolved_risks"] else [P("None were recorded.")]),
         ("Service tasks", [T(["ID", "Task", "Component", "Status", "Attempts"],
@@ -335,3 +341,15 @@ def list_versions(conn, sid: str) -> list[dict]:
 def fetch(conn, sid: str, version: int | None = None):
     q = "SELECT * FROM service_reports WHERE service_id = ? " + ("AND version = ?" if version else "ORDER BY version DESC LIMIT 1")  # nosec B608 - fixed text, values bound
     return conn.execute(q, (sid, version) if version else (sid,)).fetchone()
+
+
+def _exposure(conn, incident_id: str) -> dict:
+    """The stolen-data register: masked labels and shortened fingerprints only, never the data itself."""
+    from ..exposure import TYPES
+    rows = conn.execute("SELECT id, data_type, label, people_affected, fingerprint, method FROM exposures WHERE incident_id = ? "
+                        "ORDER BY CAST(substr(id, 5) AS INTEGER)", (incident_id,)).fetchall()
+    return {"items": [{"id": r["id"], "type": TYPES.get(r["data_type"], r["data_type"]), "label": r["label"],
+                       "people_affected": r["people_affected"], "fingerprint": r["fingerprint"][:16] + "…",
+                       "method": "HMAC-SHA256" if r["method"] == "hmac-sha256" else "SHA-256"} for r in rows],
+            "note": "Each item is held only as a fingerprint (HMAC-SHA256 with the firm's key for text, SHA-256 for files) "
+                    "and a masked label. The firm does not keep a copy of the stolen data."}

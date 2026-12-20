@@ -11,6 +11,7 @@ const Lab = lazy(() => import("./pages/Lab"));
 const Evaluation = lazy(() => import("./pages/Evaluation"));
 const Admin = lazy(() => import("./pages/Admin"));
 const Economics = lazy(() => import("./pages/Economics"));
+const Knowledge = lazy(() => import("./pages/Knowledge"));
 const Inbox = lazy(() => import("./pages/Inbox"));
 const PublicPage = lazy(() => import("./pages/PublicPage"));
 const Approve = lazy(() => import("./pages/Approve"));
@@ -51,6 +52,7 @@ const GROUPS: { label: string; items: { to: string; label: string; icon: string;
     { to: "/waivers", label: "Waived evidence", icon: "waiver" },
     { to: "/inbox", label: "Requests", icon: "inbox" },
     { to: "/services", label: "Services", icon: "services" },
+    { to: "/knowledge", label: "Knowledge base", icon: "book" },
     { to: "/portal", label: "Client portal", icon: "portal" },
     { to: "/intake", label: "New incident", icon: "plus" },
   ] },
@@ -210,6 +212,7 @@ export default function App() {
                 <Route path="/weekly/:customer" element={<Weekly />} />
                 <Route path="/weekly" element={<Weekly portal />} />
                 <Route path="/economics" element={<Economics />} />
+                <Route path="/knowledge" element={<Knowledge />} />
                 <Route path="/inbox" element={<Inbox />} />
                 <Route path="/" element={<CommandCentre />} />
                 <Route path="/services" element={<Services />} />

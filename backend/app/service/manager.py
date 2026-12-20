@@ -169,7 +169,30 @@ def create(conn, service_type: str, customer: str, request: str, incident_id: st
                      (sid, t[0], t[1], t[2], t[3], t[4], json.dumps(t[5]), t[6], t[7]))
     _event(conn, sid, incident_id, "tasks_planned", tasks=[t[0] for t in plan],
            simulated_failure=fault or None)
+    _ground(conn, sid, incident_id, service_type, request, plan)
     return get(conn, sid)
+
+
+def _ground(conn, sid: str, incident_id: str, service_type: str, request: str, plan) -> None:
+    """Link every planned step to its workflow template section and the procedure sections that guide it (RAG).
+    Reference material only: it never changes the plan. If retrieval is unavailable the service still runs."""
+    try:
+        from ..knowledge import rag
+        _event(conn, sid, incident_id, "plan_grounded", **rag.ground_plan(conn, service_type, request, plan))
+    except Exception as exc:  # noqa: BLE001 - grounding is advisory; its absence is recorded, never fatal
+        _event(conn, sid, incident_id, "plan_grounding_unavailable", reason=f"{type(exc).__name__}: {exc}"[:200])
+
+
+def _advise(conn, svc: dict, task: dict, error: str) -> None:
+    """On a step's first failure, record a handling suggestion from the failure playbook and similar past cases."""
+    try:
+        from ..knowledge import rag
+        adv = rag.failure_advice(conn, svc["service_type"], task, error)
+        adv.pop("task_id", None)
+        _event(conn, svc["id"], svc["incident_id"], "failure_advice", task["id"], **adv)
+    except Exception as exc:  # noqa: BLE001
+        _event(conn, svc["id"], svc["incident_id"], "failure_advice_unavailable", task["id"],
+               reason=f"{type(exc).__name__}: {exc}"[:200])
 
 
 def get(conn, sid: str) -> dict:
@@ -215,6 +238,8 @@ def _attempt(conn, svc: dict, task: dict, tool, fallback=None):
             _task_set(conn, sid, tid, error=last)
             _event(conn, sid, iid, "task_attempt_failed", tid, attempt=attempt, max_attempts=task["max_attempts"],
                    error=last)
+            if attempt == 1:
+                _advise(conn, svc, task, last)
     if fallback:
         _event(conn, sid, iid, "fallback_started", tid, fallback=task["fallback"],
                reason=f"{task['max_attempts']} attempt(s) failed")
@@ -614,6 +639,12 @@ def advance(conn, sid: str) -> dict:
         if "group_results" in res:
             for gid, (st, out, err) in res["group_results"].items():
                 _finish(conn, svc, gid, st, out, json.dumps(err) if err else None)
+                if st in ("degraded", "failed") and gid in tasks and not conn.execute(
+                        "SELECT 1 FROM service_events WHERE service_id = ? AND task_id = ? AND event = 'failure_advice'",
+                        (sid, gid)).fetchone():
+                    why = err if isinstance(err, str) else (f"{tasks[gid]['component']} failed; fallback {out.get('fallback')} used"
+                                                            if out.get("fallback") else f"{tasks[gid]['component']} failed")
+                    _advise(conn, svc, tasks[gid], why)
             continue
         if "pause" in res:
             _task_set(conn, sid, tid, status="pending", output=res.get("output", {}))

@@ -445,6 +445,7 @@ export interface ResponseAction {
   target: string;
   rationale: string;
   proposed_by: string;
+  requested_by?: string | null;
   proposed_at: string;
   status: ActionStatus;
   gate: Gate;
@@ -636,6 +637,35 @@ export type WeeklyReport = { customer: string; days: number; since: string; note
   cases: { service_id: string; service: string; status: string; headline: string; steps_applied: number; steps_in_review: number; report_ready: boolean;
     report_after_s: number | null; waived: boolean; created_at: string }[] };
 
+
+export type KbKind = "sop" | "workflow" | "tool" | "policy" | "playbook" | "log";
+export type KbHit = { ref: string; doc_id: string; title: string; section: string; kind: KbKind; kind_label: string; service: string; score: number; text: string };
+export type KbRef = { ref: string; title: string; section: string; score: number };
+export type KbStatus = { backend: "chromadb" | "memory"; chromadb_installed: boolean; embedder: string; embedder_model: string; documents: number;
+  documents_by_kind: Partial<Record<KbKind, number>>; chunks: number; last_sync: { added_docs: number; removed_docs: number; chunks_embedded: number } | null;
+  note: string; kinds: { id: KbKind; label: string }[] };
+export type KbDocRow = { id: string; title: string; kind: KbKind; kind_label: string; service: string; sections: number };
+export type KbDoc = { id: string; title: string; kind: KbKind; kind_label: string; service: string; sections: { ref: string; section: string; text: string }[] };
+export type KbStep = { order: number; id: string; name: string; description: string; tool: string; fallback: string | null; depends_on: string[];
+  required: string; done_when: string; template_ref: string | null; refs: string[]; why: string; source: "template" | "ai" };
+export type KbPlan = { instruction: string; service: string | null; service_name: string | null; mode: "rules" | "ai"; label: string; note: string; summary: string;
+  triage: { service: string; reason: string; source: string; evidence_needed: string[] }; steps: KbStep[]; sources: KbHit[] };
+export type Grounding = {
+  plan: { sources: KbRef[]; note: string; ts: string; tasks: { id: string; name: string; template: string | null; guidance: KbRef[] }[] } | null;
+  failure_advice: { ts: string; task_id: string; task_name: string; suggestion: string; sources: KbRef[] }[];
+  unavailable: string[];
+};
+
+
+export type ExposureType = "email" | "password" | "card" | "phone" | "government_id" | "username" | "api_key" | "file" | "other";
+export type Exposure = { id: string; incident_id: string; data_type: ExposureType; type_label: string; label: string; fingerprint: string;
+  method: "hmac-sha256" | "sha256"; people_affected: number; evidence_id: string | null; recorded_by: string; recorded_at: string; also_in: string[] };
+export type ExposureList = { incident_id: string; items: Exposure[]; people_affected_max: number; key_source: string;
+  by_type: { data_type: ExposureType; type_label: string; items: number; people_affected: number }[]; types: { id: ExposureType; label: string }[] };
+export type ExposureAdd = { added: Exposure[]; duplicates: number; invalid: { position: number; reason: string }[]; seen_elsewhere?: number };
+export type ExposureCheck = { found: boolean; checked_as: string[]; sha256?: string; note: string;
+  matches: { exposure_id: string; incident_id: string; incident_title: string; data_type: string; label: string; recorded_at: string }[] };
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("X-Requested-With", "veritrace"); // required by the server for every change made with the sign-in cookie
@@ -822,6 +852,31 @@ export type IntakeRequest = { id: string; ts: string; link_label: string; name: 
 export type IntakeLink = { id: number; label: string; created_by: string; created: string; enabled: boolean; kind: "intake" | "feed" };
 
 export const api = {
+  exposures: (iid: string) => req<ExposureList>(`/incidents/${encodeURIComponent(iid)}/exposures`),
+  addExposures: (iid: string, b: { data_type: string; values: string[]; people_affected: number; evidence_id?: string | null }) =>
+    req<ExposureAdd>(`/incidents/${encodeURIComponent(iid)}/exposures`, json(b)),
+  addExposureFile: (iid: string, file: File, people: number) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("people_affected", String(people));
+    return req<ExposureAdd>(`/incidents/${encodeURIComponent(iid)}/exposures/file`, { method: "POST", body: fd });
+  },
+  exposureFromEvidence: (iid: string, evId: string, people: number) =>
+    req<ExposureAdd>(`/incidents/${encodeURIComponent(iid)}/exposures/from-evidence/${encodeURIComponent(evId)}`, json({ people_affected: people })),
+  removeExposure: (id: string, reason: string) => req<{ removed: string }>(`/exposures/${encodeURIComponent(id)}`, { ...json({ reason }), method: "DELETE" }),
+  checkExposure: (value: string, data_type = "auto") => req<ExposureCheck>("/exposures/check", json({ value, data_type })),
+  checkExposureFile: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return req<ExposureCheck>("/exposures/check-file", { method: "POST", body: fd });
+  },
+  kbStatus: () => req<KbStatus>("/knowledge/status"),
+  kbSearch: (q: string, kind?: string, service?: string) => req<{ query: string; results: KbHit[] }>(`/knowledge/search?${new URLSearchParams({ q, k: "6", ...(kind ? { kind } : {}), ...(service ? { service } : {}) })}`),
+  kbDocs: () => req<KbDocRow[]>("/knowledge/docs"),
+  kbDoc: (id: string) => req<KbDoc>(`/knowledge/docs/${encodeURIComponent(id)}`),
+  kbReindex: () => req<KbStatus>("/knowledge/reindex", { method: "POST" }),
+  kbPlan: (instruction: string) => req<KbPlan>("/knowledge/plan", json({ instruction })),
+  grounding: (serviceId: string) => req<Grounding>(`/services/${encodeURIComponent(serviceId)}/grounding`),
   authConfig: () => req<{ auth_enabled: boolean; signup_enabled: boolean; min_password: number }>("/auth/config"),
   signup: (b: { workspace: string; username: string; display?: string; password: string }) => req<{ user: AuthUser; workspace: string }>("/auth/signup", json(b)),
   me: () => req<{ auth_enabled: boolean; user: AuthUser }>("/auth/me"),

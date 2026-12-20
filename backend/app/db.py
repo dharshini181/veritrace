@@ -59,6 +59,21 @@ CREATE TABLE IF NOT EXISTS quarantine (
     received_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS exposures (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT NOT NULL REFERENCES incidents(id),
+    data_type TEXT NOT NULL,
+    label TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    method TEXT NOT NULL,
+    people_affected INTEGER NOT NULL DEFAULT 1,
+    evidence_id TEXT,
+    recorded_by TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    UNIQUE (incident_id, fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_exposures_fp ON exposures(fingerprint);
+
 CREATE TABLE IF NOT EXISTS ioc_list (
     indicator TEXT NOT NULL,
     type TEXT NOT NULL,
@@ -272,6 +287,7 @@ CREATE TABLE IF NOT EXISTS actions (
     target TEXT NOT NULL,
     rationale TEXT NOT NULL,
     proposed_by TEXT NOT NULL,
+    requested_by TEXT,
     status TEXT NOT NULL,
     gate TEXT NOT NULL,
     reasoning_version INTEGER,

@@ -63,19 +63,55 @@ def _actions(conn, incident_id: str) -> list[str]:
     return [f"- {r['id']}: {r['template'].replace('_', ' ')} on {data(r['target'])} ({r['status']}; run in the VERITRACE sandbox, so the organisation must confirm what was applied in its real systems)" for r in rows]
 
 
-def build(conn, incident: dict, ctx, cls: dict, inputs: dict, noticed_at: str) -> dict:
+def _register(lines: list[str]) -> str:
+    if not lines:
+        return ""
+    return ("\nRecorded in the stolen-data register (masked; the firm holds only one-way hash fingerprints, never the data):\n"
+            + "\n".join(f"- {data(l)}" for l in lines))
+
+
+REGULATORS = {"cert_in": "CERT-In", "dpdp_board": "the Data Protection Board of India"}
+# A notice to affected people must not tell them the authorities were informed unless a filing is recorded.
+REPORTED_RE = re.compile(r"\b(?:reported|notified|informed|told|intimated)\b[^.\n]{0,60}\b(?:authorit|regulator|cert-in|board|government|police)",
+                         re.I)
+
+
+def build(conn, incident: dict, ctx, cls: dict, inputs: dict, noticed_at: str, filings: dict | None = None,
+          only: tuple[str, ...] | None = None) -> dict:
+    from ..exposure import report_lines
     facts = _facts(ctx, inputs)
+    facts["exposed"] = report_lines(conn, incident["id"])
+    filings = filings or {}
     out = {}
-    if cls["cert_in"]["applies"] != "not_established":
+    if cls["cert_in"]["applies"] != "not_established" and (not only or "cert_in" in only):
         out["cert_in"] = _cert_in(conn, incident, cls, inputs, noticed_at, facts)
     if cls["dpdp"]["applies"] != "not_established":
-        out["dpdp_board"] = _dpdp_board(conn, incident, cls, inputs, noticed_at, facts)
-        out["dpdp_principals"] = _principals(incident, cls, inputs, noticed_at, facts)
+        if not only or "dpdp_board" in only:
+            out["dpdp_board"] = _dpdp_board(conn, incident, cls, inputs, noticed_at, facts)
+        if not only or "dpdp_principals" in only:
+            out["dpdp_principals"] = _principals(incident, cls, inputs, noticed_at, facts, filings)
     for d in out.values():
-        reason = guard.check(SPAN.sub(" ", d.pop("_marked")), facts)
+        marked = d.pop("_marked")
+        reason = guard.check(SPAN.sub(" ", marked), facts)
+        said = re.sub(r"\[TO COMPLETE:[^\]]*\]", " ", SPAN.sub(" ", marked))   # what the notice states, not its to-do markers
+        if reason is None and d["kind"] == "dpdp_principals" and REPORTED_RE.search(said):
+            told = [k for k, f in filings.items() if k in REGULATORS and f.get("status") == "submitted"]
+            if not told:
+                reason = "it tells people the authorities were informed, but no report to CERT-In or the Board is recorded as submitted"
         d["verification"] = {"passed": reason is None, "reason": reason,
-                             "checks": "record IDs exist in the case; no certainty wording (quoted data is exempt)"}
+                             "checks": "record IDs exist in the case; no certainty wording (quoted data is exempt); "
+                                       "the notice to people claims a report to the authorities only once one is recorded as submitted"}
     return out
+
+
+def reported_line(filings: dict) -> str:
+    """What the notice may say about reporting, from the filings actually recorded as submitted."""
+    done = [(REGULATORS[k], f) for k, f in sorted(filings.items()) if k in REGULATORS and f.get("status") == "submitted"]
+    if not done:
+        return ""
+    parts = [f"{who} on {f['submitted_at'][:10]}" + (f" (reference {data(f['reference'])})" if f.get("reference") else "")
+             for who, f in done]
+    return "We reported the incident to " + " and ".join(parts) + "."
 
 
 def _wrap(kind, title, to, sections, open_fields, cls_block):
@@ -99,7 +135,7 @@ def _cert_in(conn, inc, cls, inp, noticed_at, facts):
         ("7. Evidence held", "\n".join(f"- {e['id']}: {data(e['file'])} (SHA256 {e['sha256']}, received {e['received']})" for e in facts["evidence"]) +
          "\nThe case's audit ledger is hash-chained; the evidence pack is attached."),
         ("8. Actions taken", "\n".join(_actions(conn, inc["id"])) or "No action has been run through VERITRACE."),
-        ("9. Impact", _fill(None, of, "business impact (systems down, data affected)")),
+        ("9. Impact", _fill(None, of, "business impact (systems down, data affected)") + _register(facts["exposed"])),
     ]
     return _wrap("cert_in", "CERT-In incident report (draft)", CERT_IN_TO, sections, of, c)
 
@@ -110,7 +146,7 @@ def _dpdp_board(conn, inc, cls, inp, noticed_at, facts):
     sections = [
         ("1. Data Fiduciary", f"Name: {_fill(inp.get('org_name'), of, 'organisation name')}\nContact: {_fill(inp.get('contact_name'), of, 'contact person')}, {_fill(inp.get('contact_email'), of, 'contact email')}"),
         ("2. Nature of the breach", f"{c['reason']} Basis: {', '.join(c['basis']) or 'none'}.\n" + "\n".join(_finding_lines(facts))),
-        ("3. Extent", _fill(inp.get("extent"), of, "number of Data Principals and kinds of personal data affected")),
+        ("3. Extent", _fill(inp.get("extent"), of, "number of Data Principals and kinds of personal data affected") + _register(facts["exposed"])),
         ("4. Timing", f"Became aware: {noticed_at} (UTC). The 72-hour detailed report is due 72 hours after this time."),
         ("5. Location", "Affected systems: " + _fill(inc.get("affected"), of, "affected systems")),
         ("6. Likely impact", _fill(inp.get("impact"), of, "likely impact on Data Principals")),
@@ -122,15 +158,21 @@ def _dpdp_board(conn, inc, cls, inp, noticed_at, facts):
     return _wrap("dpdp_board", "Data Protection Board intimation and 72-hour report (draft)", DPDP_TO, sections, of, c)
 
 
-def _principals(inc, cls, inp, noticed_at, facts):
+def _principals(inc, cls, inp, noticed_at, facts, filings=None):
     of: list[str] = []
+    told = reported_line(filings or {})
+    done = "We are investigating and working to stop it happening again." + (
+        f" {told}" if told else
+        " " + _fill(None, of, "whether and when the incident was reported to CERT-In and the Data Protection Board; "
+                              "say it only after the report has been sent"))
     org = _fill(inp.get("org_name"), of, "organisation name")
     what = "; ".join(sorted({f["title"].lower() for f in facts["findings"]})) or "unusual activity"
     sections = [
         ("Subject", f"A security incident at {org} that may involve your personal data"),
         ("What happened", f"On {noticed_at} (UTC) we noticed a security incident. Our review recorded: {what}."),
-        ("What information may be involved", _fill(inp.get("extent"), of, "kinds of personal data involved")),
-        ("What we have done", "We are investigating, we have reported the incident to the authorities as the law requires, and we are working to stop it happening again."),
+        ("What information may be involved", _fill(inp.get("extent"), of, "kinds of personal data involved")
+         + ("\nOur records show these kinds of information: " + data("; ".join(sorted({l.split(':')[0] for l in facts["exposed"]}))) + "." if facts["exposed"] else "")),
+        ("What we have done", done),
         ("What you can do", "Change your password for our service and for any account that uses the same password. Turn on two-step sign-in. Do not share one-time codes. Be careful with messages that ask you to click a link or pay money."),
         ("Who to contact", f"{_fill(inp.get('contact_name'), of, 'contact person')}, {_fill(inp.get('contact_email'), of, 'contact email')}, {_fill(inp.get('contact_phone'), of, 'contact phone')}"),
     ]

@@ -6,6 +6,7 @@ import { Btn, Row, TabPanel, Tabs } from "../motion";
 import AgentsTab from "./AgentsTab";
 import CaseAgent from "./CaseAgent";
 import ReplayTab from "./ReplayTab";
+import SourcesTab from "./SourcesTab";
 import { Badge, BadgeKind, ErrorBox, Loading, Section, TableWrap, fmtTime, useLoad, CaseBand } from "../ui";
 
 export const STATUS_LABEL: Record<ServiceStatus, string> = {
@@ -177,7 +178,7 @@ const TASK: Record<TaskStatus, { label: string; kind: BadgeKind }> = {
   deferred: { label: "Deferred", kind: "unverified" },
 };
 
-type Tab = "agent" | "agents" | "tasks" | "contract" | "report" | "history" | "replay" | "events";
+type Tab = "agent" | "agents" | "tasks" | "sources" | "contract" | "report" | "history" | "replay" | "events";
 
 export default function ServiceDetail() {
   const { id = "" } = useParams();
@@ -311,7 +312,7 @@ export default function ServiceDetail() {
       )}
 
       <Tabs<Tab>
-        tabs={[{ id: "agent", label: "Case agent" }, { id: "agents", label: "Workflow" }, { id: "tasks", label: "Tasks" }, { id: "contract", label: "Contract" }, { id: "report", label: "Report" }, { id: "history", label: "History" }, { id: "replay", label: "Replay" }, { id: "events", label: `Event log (${s.events.length})` }]}
+        tabs={[{ id: "agent", label: "Case agent" }, { id: "agents", label: "Workflow" }, { id: "tasks", label: "Tasks" }, { id: "sources", label: "Sources (RAG)" }, { id: "contract", label: "Contract" }, { id: "report", label: "Report" }, { id: "history", label: "History" }, { id: "replay", label: "Replay" }, { id: "events", label: `Event log (${s.events.length})` }]}
         active={tab}
         group="service"
         onChange={setTab}
@@ -363,6 +364,7 @@ export default function ServiceDetail() {
             <div><b>Completion conditions</b><ul className="list-disc ml-5">{s.contract.completion_conditions.map((d, k) => <li key={k}>{d}</li>)}</ul></div>
           </div>
         )}
+        {tab === "sources" && <SourcesTab s={s} />}
         {tab === "report" && <ReportTab s={s} onChanged={svc.reload} />}
         {tab === "history" && <HistoryTab s={s} />}
         {tab === "replay" && <ReplayTab s={s} />}

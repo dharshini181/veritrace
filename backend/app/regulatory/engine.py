@@ -23,10 +23,21 @@ class RegError(Exception):
         self.status = status
 
 
-def _digest(ctx, inputs: dict, noticed_at: str, leading: str | None) -> str:
+def _exposed(conn, incident_id: str) -> list:
+    """The stolen-data register for this case, as (type, fingerprint) pairs: a change makes the drafts out of date."""
+    return sorted((r["data_type"], r["fingerprint"]) for r in conn.execute(
+        "SELECT data_type, fingerprint FROM exposures WHERE incident_id = ?", (incident_id,)))
+
+
+PERSONAL_TYPES = ("email", "phone", "government_id", "card", "password", "username", "other")
+
+
+def _digest(ctx, inputs: dict, noticed_at: str, leading: str | None, exposed: list | None = None) -> str:
     basis = {"leading": leading, "findings": sorted((f["id"], f["rule_id"], f["severity"]) for f in ctx.findings),
              "evidence": sorted((e["id"], e["sha256"]) for e in ctx.evidence), "inputs": inputs, "noticed_at": noticed_at,
              "category": ctx.incident["category"]}
+    if exposed:
+        basis["exposed"] = exposed
     return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
 
 
@@ -66,9 +77,15 @@ def classify(conn: sqlite3.Connection, incident_id: str, inputs: dict, actor: st
     if t < MIN_NOTICED:
         raise RegError("noticed_at is before 2000, which is almost certainly a typing mistake.", 422)
     inputs["noticed_at"] = noticed
-    cls = rules.classify(ctx.incident, ctx.findings, _leading(conn, incident_id), inputs["personal_data"])
+    exposed = _exposed(conn, incident_id)
+    personal = inputs["personal_data"]
+    from_register = personal == "unknown" and any(t in PERSONAL_TYPES for t, _ in exposed)
+    cls = rules.classify(ctx.incident, ctx.findings, _leading(conn, incident_id), "yes" if from_register else personal)
+    if from_register and cls["dpdp"]["applies"] != "not_established":
+        cls["dpdp"]["reason"] = ("Access is flagged and the stolen-data register records personal data for this case "
+                                 "(the organisation has not answered the personal-data question yet).")
     docs = drafts_mod.build(conn, ctx.incident, ctx, cls, inputs, noticed)
-    digest = _digest(ctx, inputs, noticed, _leading(conn, incident_id))
+    digest = _digest(ctx, inputs, noticed, _leading(conn, incident_id), exposed)
     filings = {k: {"status": "draft"} for k in docs}
     conn.execute("INSERT INTO regulatory_cases (incident_id, inputs, classification, drafts, digest, status, classified_by, classified_at, filings) "
                  "VALUES (?, ?, ?, ?, ?, 'proposed', ?, ?, ?) ON CONFLICT(incident_id) DO UPDATE SET inputs = excluded.inputs, "
@@ -125,6 +142,18 @@ def submit(conn, incident_id: str, kind: str, actor: str, reference: str, note: 
     ts = now_iso()
     filings[kind] = {"status": "submitted", "reference": reference, "submitted_by": actor, "submitted_at": ts, "note": note}
     conn.execute("UPDATE regulatory_cases SET filings = ? WHERE incident_id = ?", (json.dumps(filings), incident_id))
+    if kind in drafts_mod.REGULATORS and "dpdp_principals" in docs and filings.get("dpdp_principals", {}).get("status") != "submitted":
+        # The notice to affected people may now say the authorities were told, with the recorded date and reference.
+        ctx = load_ctx(conn, incident_id)
+        inputs = json.loads(row["inputs"])
+        new = drafts_mod.build(conn, ctx.incident, ctx, json.loads(row["classification"]), inputs, inputs["noticed_at"],
+                               filings, only=("dpdp_principals",))
+        if "dpdp_principals" in new:
+            docs["dpdp_principals"] = new["dpdp_principals"]
+            conn.execute("UPDATE regulatory_cases SET drafts = ? WHERE incident_id = ?", (json.dumps(docs), incident_id))
+            audit.record(conn, incident_id, actor, "regulatory_notice_updated",
+                         {"kind": "dpdp_principals", "reason": f"{kind} recorded as submitted",
+                          "draft_sha256": hashlib.sha256(new["dpdp_principals"]["body"].encode()).hexdigest()})
     start = json.loads(row["inputs"])["noticed_at"]
     c = rules.clock(start, CLOCK_FOR[kind], ts)
     audit.record(conn, incident_id, actor, "regulatory_submitted",
@@ -136,7 +165,7 @@ def submit(conn, incident_id: str, kind: str, actor: str, reference: str, note: 
 def _stale(conn, incident_id: str, row) -> bool:
     ctx = load_ctx(conn, incident_id)
     inputs = json.loads(row["inputs"])
-    return _digest(ctx, inputs, inputs["noticed_at"], _leading(conn, incident_id)) != row["digest"]
+    return _digest(ctx, inputs, inputs["noticed_at"], _leading(conn, incident_id), _exposed(conn, incident_id)) != row["digest"]
 
 
 def clocks(inputs: dict, filings: dict, cls: dict) -> list[dict]:

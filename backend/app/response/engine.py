@@ -92,6 +92,18 @@ def templates_for(conn, incident_id: str) -> list[dict]:
     return out
 
 
+def _requester(proposed_by: str) -> str | None:
+    """The person behind a proposal. With sign-in on, that is whoever is signed in for this request, also when the
+    proposal comes from the agent or the service run they started. With sign-in off, only a typed proposer name
+    exists; agent proposals then have no known requester."""
+    from ..security.context import current_user
+    u = current_user()
+    if u:
+        return u["username"]
+    from ..agent.runner import AGENT_ACTORS
+    return None if proposed_by in AGENT_ACTORS else proposed_by
+
+
 def propose(conn, incident_id: str, template: str, target: str, rationale: str, proposed_by: str) -> dict:
     if template not in TEMPLATES:
         raise ActionError(f"Unknown action template '{template}'.", 422)
@@ -100,13 +112,15 @@ def propose(conn, incident_id: str, template: str, target: str, rationale: str, 
     n = conn.execute("SELECT COUNT(*) AS n FROM actions WHERE incident_id = ?", (incident_id,)).fetchone()["n"]
     aid = f"ACT-{n + 1:03d}"
     status = "pending_approval" if gate["decision"] == "needs_approval" else "blocked"
-    conn.execute("INSERT INTO actions (id, incident_id, template, target, rationale, proposed_by, status, gate, "
-                 "reasoning_version, proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                 (aid, incident_id, template, target, rationale, proposed_by, status, json.dumps(gate), version,
+    requested_by = _requester(proposed_by)
+    conn.execute("INSERT INTO actions (id, incident_id, template, target, rationale, proposed_by, requested_by, status, gate, "
+                 "reasoning_version, proposed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 (aid, incident_id, template, target, rationale, proposed_by, requested_by, status, json.dumps(gate), version,
                   now_iso()))
     audit.record(conn, incident_id, proposed_by, "action_proposed",
                  {"action_id": aid, "template": template, "target": target, "reasoning_version": version,
-                  "gate": gate["decision"], "failed_rules": gate["failed"], "rationale": rationale})
+                  "gate": gate["decision"], "failed_rules": gate["failed"], "rationale": rationale,
+                  "requested_by": requested_by})
     return get(conn, incident_id, aid)
 
 
@@ -118,6 +132,9 @@ def approve(conn, incident_id: str, action_id: str, approver: str, note: str, ov
         raise ActionError("Names that start with 'policy:' are reserved for automatic approvals. Use your own name.", 422)
     if approver.lower() == a["proposed_by"].lower():
         raise ActionError("The approver must be a different person than the proposer.", 422)
+    if not system and a.get("requested_by") and approver.lower() == a["requested_by"].lower():
+        raise ActionError(f"You started the run that proposed this action ({a['proposed_by']} proposed it for you), so you "
+                          "count as its proposer. A different person must approve it.", 422)
     overridden: list[str] = []
     if a["status"] == "blocked":
         if not a["gate"]["override_allowed"]:

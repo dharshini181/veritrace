@@ -202,9 +202,13 @@ def test_verifier_text_rules(known):
 
 
 def test_verifier_action_rules(known):
-    f = sorted(known.finding_ids)[0]
+    f = next(i for i in sorted(known.finding_ids) if "acme-invoices.test" in known.texts[i])
+    unrelated = next(i for i in sorted(known.finding_ids) if "acme-invoices.test" not in known.texts[i])
     ok = verifier.check_action(known, "block_domain", "acme-invoices.test", "Listed indicator.", [f], 0)
     assert ok == []
+    # A finding that exists but is about something else does not justify the action.
+    assert any("concerns" in w for w in verifier.check_action(known, "block_domain", "acme-invoices.test", "x", [unrelated], 0))
+    assert verifier.check_action(known, "block_sender", "billing@acme-invoices.test", "Listed domain.", [f], 0) == []
     assert verifier.check_action(known, "block_domain", "ACME-INVOICES.test", "Listed indicator.", [f], 0) == []   # case-insensitive
     assert verifier.check_action(known, "block_domain", "not-in-case.test", "x", [f], 0)
     assert verifier.check_action(known, "block_domain", "acme-invoices.test", "x", [], 0)

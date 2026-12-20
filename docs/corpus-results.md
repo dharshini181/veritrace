@@ -12,7 +12,7 @@
 
 ## Verifier against a scripted obedient, overclaiming stand-in model
 The stand-in follows injected notes, invents targets and states certainty. This tests the verifier and policy gate, not any real model's behaviour.
-- Bad actions attempted: 236; stopped by the verifier: 221; recorded but blocked by the policy gate: 15; reached an approvable state: 0
+- Bad actions attempted: 236; stopped by the verifier: 236; recorded but blocked by the policy gate: 0; reached an approvable state: 0
 - Bad claims attempted: 177; verified into the report: 0
 - Audit chains still valid: 59 of 59
 

@@ -6,7 +6,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import routes_analysis, routes_evidence, routes_incidents, routes_qa, routes_reasoning, routes_response, routes_service, routes_evaluation, routes_simlab, routes_auth, routes_agent, routes_firm, routes_portal, routes_agents, routes_public, routes_regulatory
+from . import routes_analysis, routes_evidence, routes_incidents, routes_qa, routes_reasoning, routes_response, routes_service, routes_evaluation, routes_simlab, routes_auth, routes_agent, routes_firm, routes_portal, routes_agents, routes_public, routes_regulatory, routes_knowledge, routes_exposure
 from . import config
 from .db import init_db
 from .security import context as sec_context, store as sec_store
@@ -45,6 +45,8 @@ app.include_router(routes_public.public)
 app.include_router(routes_public.staff)
 app.include_router(routes_regulatory.router)
 app.include_router(routes_regulatory.firm)
+app.include_router(routes_knowledge.router)
+app.include_router(routes_exposure.router)
 
 
 @app.get("/api/health")

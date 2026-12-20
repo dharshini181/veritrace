@@ -14,6 +14,7 @@ COLUMNS = {
         "integrity_status": "TEXT NOT NULL DEFAULT 'pending'",
         "integrity_checked_at": "TEXT",
     },
+    "actions": {"requested_by": "TEXT"},
     "claims": {
         "claim_type": "TEXT NOT NULL DEFAULT 'inference'",
         "revision_status": "TEXT NOT NULL DEFAULT 'original'",

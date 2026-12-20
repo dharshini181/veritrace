@@ -51,12 +51,18 @@ def client_ip(scope) -> str:
     return (scope.get("client") or ("unknown", 0))[0]
 
 
-def needed_role(method: str, path: str) -> str | None:
-    """The lowest role allowed to make this request. None means any signed-in user."""
+def needed_role(method: str, path: str, role: str | None = None) -> str | None:
+    """The lowest role allowed to make this request. None means any signed-in user.
+
+    The customer portal is open to `client` logins (their own customer only). Staff use it to preview a customer, and a
+    staff member who changes something there (opens a case, uploads evidence, continues without evidence) needs the
+    same role as for any other change: analyst. Otherwise a read-only viewer could write through the portal."""
     if path.startswith("/api/auth/") and path != "/api/auth/login":
         return None
     if path.startswith("/api/portal/"):
-        return "client"
+        if role == "client" or method in ("GET", "HEAD", "OPTIONS"):
+            return "client"
+        return "analyst"
     if path.startswith("/api/admin/"):
         return "admin"
     if method in ("GET", "HEAD", "OPTIONS"):
@@ -124,7 +130,7 @@ class SecurityMiddleware:
                 store.log("csrf_blocked", user["username"], user["org"], ip, f"{method} {path}")
                 await respond(403, "Missing request header. Use the VERITRACE web app.")
                 return
-            need = needed_role(method, path)
+            need = needed_role(method, path, user["role"])
             if need and store.RANK[user["role"]] < store.RANK[need]:
                 store.log("access_denied", user["username"], user["org"], ip, f"{method} {path} needs {need}")
                 await respond(403, f"Your role ({user['role']}) cannot do this. It needs {need}.")

@@ -167,7 +167,7 @@ function ActionCard({ id, a, onChanged }: { id: string; a: ResponseAction; onCha
       </div>
       <p>{a.rationale}</p>
       <p className="text-xs mt-1">
-        Proposed by {a.proposed_by} at {fmtTime(a.proposed_at)} · reasoning version {a.reasoning_version ?? "none"}
+        Proposed by {a.proposed_by}{a.requested_by && a.requested_by !== a.proposed_by ? ` for ${a.requested_by}` : ""} at {fmtTime(a.proposed_at)} · reasoning version {a.reasoning_version ?? "none"}
       </p>
 
       <dl className="grid gap-x-6 gap-y-1 text-sm mt-2 md:grid-cols-[150px_1fr]">
@@ -215,7 +215,7 @@ function ActionCard({ id, a, onChanged }: { id: string; a: ResponseAction; onCha
       {canDecide && (
         <div className="mt-3 grid gap-2 md:grid-cols-2">
           <div>
-            <label htmlFor={`ap-${a.id}`}>Approver (not {a.proposed_by})</label>
+            <label htmlFor={`ap-${a.id}`}>Approver (not {a.requested_by && a.requested_by !== a.proposed_by ? `${a.proposed_by} or ${a.requested_by}` : a.proposed_by})</label>
             <input id={`ap-${a.id}`} value={approver} readOnly={authEnabled} onChange={(e) => setApprover(e.target.value)} />
             {authEnabled && <p className="text-xs">You approve as yourself. Needs the approver role.</p>}
           </div>

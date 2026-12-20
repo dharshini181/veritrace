@@ -17,7 +17,7 @@ const MS: Record<string, string> = {
   dashboard: "dashboard", services: "inventory_2", lab: "science", evaluation: "monitoring", plus: "add_circle", admin: "verified_user",
   out: "logout", menu: "menu", close: "close", search: "search", arrow: "arrow_forward", up: "arrow_upward", shield: "shield_lock",
   desk: "support_agent", inbox: "inbox", portal: "contacts", day: "schedule", tour: "tour", economics: "payments", waiver: "rule",
-  check: "check_circle", warn: "warning", bolt: "bolt", doc: "description", clock: "timer", radar: "radar",
+  check: "check_circle", warn: "warning", bolt: "bolt", doc: "description", clock: "timer", radar: "radar", book: "menu_book",
 };
 
 export function Icon({ name, size = 18, fill = false }: { name: string; size?: number; fill?: boolean }) {

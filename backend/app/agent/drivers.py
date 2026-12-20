@@ -22,13 +22,19 @@ Rules you cannot override:
 - Never say anything is confirmed, proven or certain. The rules rate support (Strongly supported, Supported, Unresolved, Contradicted, Rejected); report those labels exactly as given, and state what evidence is missing.
 - Do not propose actions for benign activity. If the evidence points to a legitimate explanation, propose nothing and say why.
 
-Procedure: get_case_overview, run_analysis and run_reasoning if needed, list_findings, get_hypotheses, get_evidence_gaps, list_action_templates, then propose only the actions the findings justify, then finish_case with a one-sentence headline and 3 to 8 short claims (each with cites; for a claim about a hypothesis also give hypothesis_id and its exact label)."""
+Procedure: get_case_overview, search_knowledge for the firm's procedure for this kind of case (use it to decide which steps and actions apply; do not cite its references in claims), run_analysis and run_reasoning if needed, list_findings, get_hypotheses, get_evidence_gaps, list_action_templates, then propose only the actions the findings justify, then finish_case with a one-sentence headline and 3 to 8 short claims (each with cites; for a claim about a hypothesis also give hypothesis_id and its exact label)."""
+
+
+PROCEDURE_QUERY = {"phishing": "phishing email decide the response which actions the findings justify",
+                   "signin": "suspicious sign-in decide the response takeover sessions password reset",
+                   "file_triage": "suspicious script static inspection decide the response quarantine"}
 
 
 # ------------------------------------------------------------------ rule planner
 def drive_rules(tb: Toolbox) -> None:
     tb.note("Rule planner: running the fixed investigation script. No language model is used.")
     tb.call("get_case_overview", {})
+    tb.call("search_knowledge", {"query": PROCEDURE_QUERY.get(tb.service_type, PROCEDURE_QUERY["phishing"]), "kind": "sop"})
     tb.call("run_analysis", {})
     tb.call("run_reasoning", {})
     tb.call("list_findings", {})

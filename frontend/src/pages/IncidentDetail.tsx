@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ChainCheck, IntegrityCheck, UploadResult, api } from "../api";
+import StolenData from "./StolenData";
 import { Btn, Row, useNewIds } from "../motion";
 import {
   Badge,
@@ -327,6 +328,8 @@ export default function IncidentDetail() {
           </TableWrap>
         </Section>
       )}
+
+      <StolenData incidentId={id} evidence={(evidence.data ?? []).map((e) => ({ id: e.id, filename: e.filename }))} onChange={refreshAll} />
 
       <Section
         title="Audit ledger"

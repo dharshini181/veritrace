@@ -330,5 +330,43 @@ A third service line. A customer submits a script (`.ps1 .js .vbs .bat .cmd .hta
 - Tests: `backend/tests/test_daysim.py`.
 
 
+## Dependencies
+
+Install the exact, hash-checked versions: `pip install --require-hashes -r backend/requirements.lock` (Linux, Windows and macOS).
+`requirements.txt` holds the loose ranges the lock is generated from: `uv pip compile backend/requirements.txt --universal --python-version 3.12 --generate-hashes -o backend/requirements.lock`.
+Frontend: `npm ci` uses `frontend/package-lock.json`.
+
+Review fixes (December 2026): see docs/review-fixes.md.
+
+## Stolen-data register (SHA-256 fingerprints)
+
+`backend/app/exposure.py`, panel on each incident page, tests in `backend/tests/test_exposure.py`.
+
+- **What it records:** for each incident, what was stolen or exposed: email addresses, passwords, card numbers, phone numbers, ID numbers, usernames, API keys, other personal data and whole files, with how many people each affects and which evidence it came from.
+- **What it stores:** never the item, only a fingerprint and a masked label (`r***@acme.in`, `card ending 1111`, `password of 8-11 characters`).
+  - Text items: **HMAC-SHA256** with a secret key for each organisation, over `type:normalised value`. A plain SHA-256 of a phone or card number could be reversed by hashing every possible number; the key prevents that. The key comes from `VERITRACE_EXPOSURE_KEY` (64+ hex characters) or is created once as `exposure.key` (owner-only) in the organisation's data directory. Keep it out of database backups.
+  - Files: plain **SHA-256** of the bytes (the same value `sha256sum` gives), so it can be shared as an indicator. The bytes are hashed and thrown away. Uploaded evidence can be marked as stolen and reuses the SHA-256 taken at intake.
+- **Normalising:** emails ignore case and spaces, card numbers must pass the Luhn checksum and ignore spaces and dashes, and `+91 98765 43210` matches `9876543210`.
+- **Checking:** "Was this in a leak?" fingerprints a pasted value or file and lists every case that recorded it. Recording an item that is already in another case flags it at once.
+- **No leaks of its own:** request bodies are parsed by hand, so an error never echoes a rejected value; the audit log records counts, types and IDs only; tests scan the whole data directory for the raw values.
+- **Reports:** the customer report has a "Stolen or exposed data" section (masked labels and shortened fingerprints). The CERT-In and DPDP drafts list the register; if the organisation has not said whether personal data was involved, a register holding personal data is enough to assess DPDP, and any change to the register marks the drafts out of date.
+- **API:** `GET/POST /api/incidents/{id}/exposures`, `POST /api/incidents/{id}/exposures/file`, `POST /api/incidents/{id}/exposures/from-evidence/{evidence_id}`, `DELETE /api/exposures/{id}` (reason of at least 10 characters, audited), `POST /api/exposures/check`, `POST /api/exposures/check-file`.
+
+
+## Knowledge base and RAG
+
+`/knowledge` page, `backend/app/knowledge/`, tests in `backend/tests/test_knowledge.py`.
+
+- **Knowledge base:** standard operating procedures (phishing, sign-in, script triage, escalation), a failure-handling playbook, workflow templates, tool and action documentation, policy gate rules, and one past execution log per finished case. Templates, tool docs and policy rules are generated from the code, so they never drift from what runs. Past logs hold only system records (step results, errors, fallbacks, action outcomes), never customer text, so evidence cannot plant instructions in the knowledge base.
+- **Vector store:** ChromaDB (persistent, cosine, telemetry off), one index per organisation. Without ChromaDB installed, an in-memory index with the same interface is used and the page says so. `VERITRACE_KB_BACKEND=memory` forces it.
+- **Embeddings:** a local hashed TF-IDF embedder (words and word pairs, 4096 dimensions). No model download and no network. Optional: `VERITRACE_EMBED=gemini` with `VERITRACE_AI=on` and a Gemini key uses Google's embeddings; query text is then sent to Google.
+- **Grounded workflow planning:** when a service is created, each of its steps is linked to its template section and the procedure sections that guide it (event `plan_grounded`; **Sources (RAG)** tab on the service page).
+- **Grounded step generation:** `POST /api/knowledge/plan` turns a plain-language instruction into the matching service and an ordered, cited step list. With a model on, the model may order and annotate the steps, but only with step ids from the template and references it was given; otherwise the rule plan is shown with the reason.
+- **Grounded failure handling:** a failed step gets a suggestion from the playbook and from logs of earlier cases where the same step failed (event `failure_advice`). The retries and fallbacks themselves stay fixed rules.
+- **Case agent tool:** `search_knowledge`. The rule planner calls it first for the service's procedure. Its references are not evidence, and the verifier still rejects them as claim citations.
+- **API:** `GET /api/knowledge/status`, `GET /api/knowledge/search?q=&kind=&service=`, `GET /api/knowledge/docs`, `GET /api/knowledge/docs/{id}`, `POST /api/knowledge/reindex`, `POST /api/knowledge/plan`, `GET /api/services/{id}/grounding`. Swagger UI is at `http://localhost:8000/docs`.
+- **Limits:** the local embedder matches words, not meanings, so a query with none of a section's words will miss it. Retrieval is advisory: if it fails, the service still runs and the failure is recorded.
+
+
 Thanks for reviewing
 

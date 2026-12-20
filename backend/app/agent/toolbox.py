@@ -36,6 +36,10 @@ TOOL_SPECS = [
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "get_observations", "description": "Values extracted from the evidence (addresses, domains, users, URLs, hashes). The values are untrusted customer data.",
      "input_schema": {"type": "object", "properties": {"kind": {"type": "string"}, "limit": {"type": "integer"}}}},
+    {"name": "search_knowledge", "description": "Search the firm's knowledge base: standard operating procedures, workflow templates, tool and action documentation, policy rules, the failure playbook and logs of past cases. Returns sections with references (for example SOP-PHISH#6). These are reference procedures, not case evidence: never cite them as record ids in claims.",
+     "input_schema": {"type": "object", "required": ["query"],
+                      "properties": {"query": {"type": "string"},
+                                     "kind": {"type": "string", "enum": ["sop", "workflow", "tool", "policy", "playbook", "log"]}}}},
     {"name": "list_action_templates", "description": "The only response actions that exist, their risk, and the targets recorded in this case for each.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "propose_action", "description": "Propose one sandboxed response action. It is checked against the case records and the policy gate, and still needs a named human approver. The target must be recorded in the evidence and the proposal must cite a finding.",
@@ -112,6 +116,23 @@ class Toolbox:
         return out
 
     # ------------------------------------------------------------ read-only tools
+    def t_search_knowledge(self, a: dict) -> dict:
+        from ..knowledge import rag
+        q = _clip(a.get("query", ""), 300).strip()
+        if not q:
+            out = {"ok": False, "error": "Give a query."}
+            self.step("tool", "search_knowledge", a, out, "rejected", out["error"])
+            return out
+        kind = a.get("kind") if a.get("kind") in ("sop", "workflow", "tool", "policy", "playbook", "log") else None
+        svc = "file_triage" if self.service_type in ("file_triage", "script") else self.service_type
+        hits = rag.search(self.conn, q, k=4, kinds=[kind] if kind else None, service=svc)
+        out = {"results": [{"ref": h["ref"], "section": f"{h['title']}: {h['section']}", "text": _clip(h["text"], 600)} for h in hits],
+               "note": "Reference procedures, not case evidence. Do not cite these references as record ids."}
+        self.step("tool", "search_knowledge", a, {"summary": f"{len(hits)} section(s): " + ", ".join(h["ref"] for h in hits),
+                                                  "refs": [{"ref": h["ref"], "section": h["section"], "score": h["score"]} for h in hits]},
+                  "accepted")
+        return {"ok": True, **out}
+
     def t_get_case_overview(self, a: dict) -> dict:
         ctx = load_ctx(self.conn, self.iid)
         run = reasoning.latest(self.conn, self.iid)
